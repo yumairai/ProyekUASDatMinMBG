@@ -167,6 +167,16 @@ if 'statistics' not in st.session_state:
 # ================================================================
 # HELPER FUNCTIONS
 # ================================================================
+# ================================================================
+# HELPER FUNCTION: SAFE GET
+# ================================================================
+def safe_get(result, key, default='N/A'):
+    """Aman ambil value dari dict, kalau None atau key tidak ada, pakai default"""
+    value = result.get(key, default)
+    if isinstance(value, str):
+        return value.replace('_', ' ').title()
+    return value
+
 
 def get_sentiment_color(sentiment):
     """Return color based on sentiment"""
@@ -246,19 +256,21 @@ def create_sentiment_distribution_chart(stats):
     return fig
 
 def save_analysis_to_history(result, text_preview):
-    """Save analysis result to session history"""
     st.session_state.analysis_history.append({
         'timestamp': datetime.now(),
         'text_preview': text_preview[:100],
-        'sentiment': result['sentiment'],
-        'confidence': result['confidence_percent'],
-        'predicted_effect': result['predicted_effect'],
-        'framing': result['framing']
+        'sentiment': result.get('sentiment', 'unknown'),
+        'confidence': result.get('confidence_percent', 0),
+        'predicted_effect': result.get('predicted_effect', 'N/A'),
+        'framing': result.get('framing', 'N/A')
     })
-    
-    # Update statistics
-    st.session_state.statistics[result['sentiment']] += 1
-    st.session_state.statistics['total'] += 1
+
+    # Update statistics jika sentiment valid
+    sentiment = result.get('sentiment')
+    if sentiment in st.session_state.statistics:
+        st.session_state.statistics[sentiment] += 1
+        st.session_state.statistics['total'] += 1
+
 
 def export_history_to_csv():
     """Export analysis history to CSV"""
@@ -385,175 +397,177 @@ if analysis_mode == "Single Text":
             st.metric("Jumlah Karakter", char_count)
     
     # Analyze button
-    if st.button("🚀 Analisis Sekarang", type="primary", use_container_width=True):
-        if len(text_input.strip()) < 20:
-            st.error("❌ Teks terlalu pendek! Minimal 20 karakter.")
-        else:
-            with st.spinner("🔄 Menganalisis teks..."):
-                try:
-                    # Perform analysis
-                    result = analyze_new_text(text_input)
-                    
-                    # Save to history
-                    save_analysis_to_history(result, text_input)
-                    
-                    # Display results
-                    st.success("✅ Analisis berhasil!")
-                    
-                    # Main result card
-                    sentiment = result['sentiment']
-                    emoji = get_sentiment_emoji(sentiment)
-                    
-                    st.markdown(f"""
-                    <div class="result-box">
-                        <h2>{emoji} Sentimen: <span class="sentiment-{sentiment}">{sentiment.upper()}</span></h2>
-                    </div>
-                    """, unsafe_allow_html=True)
-                    
-                    # Metrics in columns
-                    col1, col2, col3, col4 = st.columns(4)
-                    
+if st.button("🚀 Analisis Sekarang", type="primary", use_container_width=True):
+    if len(text_input.strip()) < 20:
+        st.error("❌ Teks terlalu pendek! Minimal 20 karakter.")
+    else:
+        with st.spinner("🔄 Menganalisis teks..."):
+            try:
+                # Perform analysis
+                result = analyze_new_text(text_input)
+
+                # Save to history
+                save_analysis_to_history(result, text_input)
+
+                # Display results
+                st.success("✅ Analisis berhasil!")
+
+                # Main result card
+                sentiment = safe_get(result, 'sentiment', 'unknown').lower()
+                emoji = get_sentiment_emoji(sentiment)
+
+                st.markdown(f"""
+                <div class="result-box">
+                    <h2>{emoji} Sentimen: <span class="sentiment-{sentiment}">{sentiment.upper()}</span></h2>
+                </div>
+                """, unsafe_allow_html=True)
+
+                # Metrics in columns
+                col1, col2, col3, col4 = st.columns(4)
+
+                with col1:
+                    st.metric(
+                        "Confidence",
+                        f"{safe_get(result, 'confidence_percent', 0)}%",
+                        help="Tingkat keyakinan model"
+                    )
+
+                with col2:
+                    st.metric(
+                        "Level",
+                        safe_get(result, 'confidence_level', 'N/A'),
+                        help="Intensitas sentimen"
+                    )
+
+                with col3:
+                    st.metric(
+                        "Predicted Effect",
+                        safe_get(result, 'predicted_effect', 'N/A'),
+                        help="Dampak prediksi berita"
+                    )
+
+                with col4:
+                    st.metric(
+                        "Framing",
+                        safe_get(result, 'framing', 'N/A'),
+                        help="Topik/kategori berita"
+                    )
+
+                # Detailed analysis tabs
+                tab1, tab2, tab3, tab4 = st.tabs([
+                    "📊 Detail Analisis",
+                    "🎯 Interpretasi",
+                    "📰 Validasi Berita",
+                    "📈 Visualisasi"
+                ])
+
+                validation = safe_get(result, 'news_validation', {
+                    'is_news_worthy': False,
+                    'recommendation': 'N/A',
+                    'issues': []
+                })
+
+                with tab1:
+                    st.markdown("### 📊 Hasil Analisis Lengkap")
+
+                    col1, col2 = st.columns(2)
+
                     with col1:
-                        st.metric(
-                            "Confidence",
-                            f"{result['confidence_percent']}%",
-                            help="Tingkat keyakinan model"
-                        )
-                    
+                        st.markdown("**Sentiment Analysis:**")
+                        st.write(f"• Sentimen: **{safe_get(result, 'sentiment', 'unknown').upper()}**")
+                        st.write(f"• Confidence: **{safe_get(result, 'confidence_percent', 0)}%**")
+                        st.write(f"• Level: **{safe_get(result, 'confidence_level', 'N/A')}**")
+
+                        st.markdown("**Predicted Effect:**")
+                        st.write(f"• Effect: **{safe_get(result, 'predicted_effect', 'N/A')}**")
+                        st.write(f"• Deskripsi: {safe_get(result, 'effect_description', 'Deskripsi tidak tersedia')}")
+
                     with col2:
-                        st.metric(
-                            "Level",
-                            result['confidence_level'].title(),
-                            help="Intensitas sentimen"
+                        st.markdown("**Konteks Berita:**")
+                        st.write(f"• Frame/Topik: **{safe_get(result, 'framing', 'N/A')}**")
+                        st.write(f"• Panjang Teks: **{safe_get(result, 'text_length_words', 0)} kata**")
+
+                        st.markdown("**Validasi Kelayakan:**")
+                        status = "✅ Layak" if validation.get('is_news_worthy') else "❌ Perlu Revisi"
+                        st.write(f"• Status: {status}")
+                        st.write(f"• Rekomendasi: {validation.get('recommendation', 'N/A')}")
+
+                with tab2:
+                    st.markdown("### 💡 Interpretasi Hasil")
+                    st.info(safe_get(result, 'interpretation', 'Tidak tersedia'))
+
+                    st.markdown("### 🎭 Penjelasan Predicted Effect")
+                    st.write(safe_get(result, 'effect_description', 'Deskripsi tidak tersedia'))
+
+                    if not validation.get('is_news_worthy'):
+                        st.markdown("### ⚠️ Catatan Validasi")
+                        for issue in validation.get('issues', []):
+                            st.warning(f"• {issue}")
+
+                with tab3:
+                    st.markdown("### 📰 Validasi Kelayakan Berita")
+
+                    if validation.get('is_news_worthy'):
+                        st.markdown("""
+                        <div class="success-box">
+                            <h4>✅ Berita Layak Publikasi</h4>
+                            <p>Teks berita memenuhi standar kelayakan untuk dipublikasikan.</p>
+                        </div>
+                        """, unsafe_allow_html=True)
+                    else:
+                        st.markdown("""
+                        <div class="warning-box">
+                            <h4>⚠️ Berita Perlu Revisi</h4>
+                            <p>Teks berita perlu perbaikan sebelum publikasi.</p>
+                        </div>
+                        """, unsafe_allow_html=True)
+
+                    st.markdown("**📋 Detail Validasi:**")
+                    col1, col2 = st.columns(2)
+
+                    with col1:
+                        st.write(f"**Status:** {validation.get('recommendation', 'N/A')}")
+                        st.write(f"**Panjang Teks:** {safe_get(result, 'text_length_words', 0)} kata")
+
+                    with col2:
+                        st.write("**Catatan:**")
+                        for issue in validation.get('issues', []):
+                            st.write(f"• {issue}")
+
+                with tab4:
+                    st.markdown("### 📈 Visualisasi Data")
+
+                    col1, col2 = st.columns(2)
+
+                    with col1:
+                        # Confidence gauge
+                        fig_gauge = create_gauge_chart(
+                            safe_get(result, 'confidence_percent', 0),
+                            sentiment
                         )
-                    
-                    with col3:
-                        st.metric(
-                            "Predicted Effect",
-                            result['predicted_effect'].replace('_', ' ').title(),
-                            help="Dampak prediksi berita"
+                        st.plotly_chart(fig_gauge, use_container_width=True)
+
+                    with col2:
+                        # Sentiment breakdown
+                        st.markdown("**Sentiment Breakdown:**")
+
+                        sentiment_data = {
+                            'Metric': ['Confidence', 'Word Count'],
+                            'Value': [safe_get(result, 'confidence_percent', 0), safe_get(result, 'text_length_words', 0)]
+                        }
+
+                        fig_bar = px.bar(
+                            sentiment_data,
+                            x='Metric',
+                            y='Value',
+                            color='Metric',
+                            title='Key Metrics'
                         )
-                    
-                    with col4:
-                        st.metric(
-                            "Framing",
-                            result['framing'].title(),
-                            help="Topik/kategori berita"
-                        )
-                    
-                    # Detailed analysis tabs
-                    tab1, tab2, tab3, tab4 = st.tabs([
-                        "📊 Detail Analisis",
-                        "🎯 Interpretasi",
-                        "📰 Validasi Berita",
-                        "📈 Visualisasi"
-                    ])
-                    
-                    with tab1:
-                        st.markdown("### 📊 Hasil Analisis Lengkap")
-                        
-                        col1, col2 = st.columns(2)
-                        
-                        with col1:
-                            st.markdown("**Sentiment Analysis:**")
-                            st.write(f"• Sentimen: **{result['sentiment'].upper()}**")
-                            st.write(f"• Confidence: **{result['confidence_percent']}%**")
-                            st.write(f"• Level: **{result['confidence_level'].title()}**")
-                            
-                            st.markdown("**Predicted Effect:**")
-                            st.write(f"• Effect: **{result['predicted_effect'].replace('_', ' ').title()}**")
-                            st.write(f"• Deskripsi: {result['effect_description']}")
-                        
-                        with col2:
-                            st.markdown("**Konteks Berita:**")
-                            st.write(f"• Frame/Topik: **{result['framing'].title()}**")
-                            st.write(f"• Panjang Teks: **{result['text_length_words']} kata**")
-                            
-                            validation = result['news_validation']
-                            st.markdown("**Validasi Kelayakan:**")
-                            status = "✅ Layak" if validation['is_news_worthy'] else "❌ Perlu Revisi"
-                            st.write(f"• Status: {status}")
-                            st.write(f"• Rekomendasi: {validation['recommendation']}")
-                    
-                    with tab2:
-                        st.markdown("### 💡 Interpretasi Hasil")
-                        st.info(result['interpretation'])
-                        
-                        st.markdown("### 🎭 Penjelasan Predicted Effect")
-                        st.write(result['effect_description'])
-                        
-                        validation = result['news_validation']
-                        if not validation['is_news_worthy']:
-                            st.markdown("### ⚠️ Catatan Validasi")
-                            for issue in validation['issues']:
-                                st.warning(f"• {issue}")
-                    
-                    with tab3:
-                        st.markdown("### 📰 Validasi Kelayakan Berita")
-                        
-                        validation = result['news_validation']
-                        
-                        if validation['is_news_worthy']:
-                            st.markdown("""
-                            <div class="success-box">
-                                <h4>✅ Berita Layak Publikasi</h4>
-                                <p>Teks berita memenuhi standar kelayakan untuk dipublikasikan.</p>
-                            </div>
-                            """, unsafe_allow_html=True)
-                        else:
-                            st.markdown("""
-                            <div class="warning-box">
-                                <h4>⚠️ Berita Perlu Revisi</h4>
-                                <p>Teks berita perlu perbaikan sebelum publikasi.</p>
-                            </div>
-                            """, unsafe_allow_html=True)
-                        
-                        st.markdown("**📋 Detail Validasi:**")
-                        col1, col2 = st.columns(2)
-                        
-                        with col1:
-                            st.write(f"**Status:** {validation['recommendation']}")
-                            st.write(f"**Panjang Teks:** {result['text_length_words']} kata")
-                        
-                        with col2:
-                            st.write("**Catatan:**")
-                            for issue in validation['issues']:
-                                st.write(f"• {issue}")
-                    
-                    with tab4:
-                        st.markdown("### 📈 Visualisasi Data")
-                        
-                        col1, col2 = st.columns(2)
-                        
-                        with col1:
-                            # Confidence gauge
-                            fig_gauge = create_gauge_chart(
-                                result['confidence_percent'],
-                                result['sentiment']
-                            )
-                            st.plotly_chart(fig_gauge, use_container_width=True)
-                        
-                        with col2:
-                            # Sentiment breakdown
-                            st.markdown("**Sentiment Breakdown:**")
-                            
-                            sentiment_data = {
-                                'Metric': ['Confidence', 'Word Count'],
-                                'Value': [result['confidence_percent'], result['text_length_words']]
-                            }
-                            
-                            fig_bar = px.bar(
-                                sentiment_data,
-                                x='Metric',
-                                y='Value',
-                                color='Metric',
-                                title='Key Metrics'
-                            )
-                            st.plotly_chart(fig_bar, use_container_width=True)
-                    
-                except Exception as e:
-                    st.error(f"❌ Error saat analisis: {str(e)}")
-                    st.exception(e)
+                        st.plotly_chart(fig_bar, use_container_width=True)
+
+            except Exception as e:
+                st.error(f"❌ Error saat analisis: {str(e)}")
+                st.exception(e)
 
 # ================================================================
 # MODE 2: BATCH ANALYSIS
